@@ -470,6 +470,8 @@ export const pt: Catalogo = {
     "O domínio não serve robots.txt. Não é falha de segurança, mas em hospedagem de SPA qualquer caminho responde 200 com o index.html — buscadores acabam indexando páginas que não existem.",
   "card.dns.foraDoScoreFalha":
     "Não entrou no score: a consulta DNS não foi concluída, então não dá para afirmar que o registro falta.",
+  "card.dns.foraDoScoreArquivo":
+    "Não entrou no score: o site não respondeu a tempo, então não dá para afirmar nada sobre este arquivo.",
   "card.dns.foraDoScoreRecomendacao":
     "Não entrou no score: é uma recomendação, não uma falha.",
   "card.dns.riscoSpoofing": "RISCO DE EMAIL SPOOFING",
@@ -1166,6 +1168,8 @@ export const pt: Catalogo = {
   "card.dns.pathsSensiveis": "{0} path(s) sensíveis",
   "card.dns.consultaFalhou":
     "O servidor não conseguiu consultar o DNS deste domínio. O registro pode existir normalmente — refaça o scan em alguns minutos.",
+  "card.dns.arquivoSemResposta":
+    "O site não respondeu a tempo quando o scan pediu este arquivo ou um caminho listado nele. Refaça o scan em alguns minutos.",
 
   "ativo.moduloTitulo": "MÓDULO ACTIVE CHECKS",
   "ativo.moduloDesc":
@@ -1702,6 +1706,8 @@ export const en: Catalogo = {
     "The domain serves no robots.txt. Not a security flaw, but on SPA hosting any path answers 200 with index.html — search engines end up indexing pages that don't exist.",
   "card.dns.foraDoScoreFalha":
     "Not counted in the score: the DNS lookup did not complete, so we cannot claim the record is missing.",
+  "card.dns.foraDoScoreArquivo":
+    "Not counted in the score: the site did not answer in time, so we cannot claim anything about this file.",
   "card.dns.foraDoScoreRecomendacao":
     "Not counted in the score: this is a recommendation, not a failure.",
   "card.dns.riscoSpoofing": "EMAIL SPOOFING RISK",
@@ -2367,6 +2373,8 @@ export const en: Catalogo = {
   "card.dns.pathsSensiveis": "{0} sensitive path(s)",
   "card.dns.consultaFalhou":
     "The server could not query DNS for this domain. The record may well exist — run the scan again in a few minutes.",
+  "card.dns.arquivoSemResposta":
+    "The site did not answer in time when the scan requested this file or a path listed in it. Run the scan again in a few minutes.",
 
   "ativo.moduloTitulo": "ACTIVE CHECKS MODULE",
   "ativo.exigeDono":

@@ -5436,7 +5436,10 @@ function DnsCardsPanel({ r }: { r: any }) {
     // não sabemos existir, e verde esconderia que a verificação não ocorreu.
     // Duas origens: o módulo de DNS caiu inteiro, ou este check específico não
     // concluiu (o Backend manda null em vez de um veredito que não tem).
-    const naoVerificado = c.naoVerificado === true
+    // A segunda só acontece com security.txt e robots.txt, que são lidos por HTTP: o
+    // texto do card fala do site que não respondeu, e não da consulta DNS.
+    const arquivoSemResposta = c.naoVerificado === true;
+    const naoVerificado = arquivoSemResposta
       || (c.dependeDeDns === true && dnsIndisponivel);
 
     const color = naoVerificado ? "var(--warning)"
@@ -5449,7 +5452,7 @@ function DnsCardsPanel({ r }: { r: any }) {
     // Por que não entrou na nota. Só aparece quando é o caso, para não virar
     // ruído nos cards que de fato pesaram.
     const notaScore = naoVerificado
-      ? t("card.dns.foraDoScoreFalha")
+      ? t(arquivoSemResposta ? "card.dns.foraDoScoreArquivo" : "card.dns.foraDoScoreFalha")
       : (c.warn && !c.present)
         ? t("card.dns.foraDoScoreRecomendacao")
         : null;
@@ -5482,7 +5485,7 @@ function DnsCardsPanel({ r }: { r: any }) {
           <>
             {naoVerificado && (
               <div style={{ marginBottom: 8, fontSize: 10, color: "var(--text-dim)", lineHeight: 1.5 }}>
-                {t("card.dns.consultaFalhou")}
+                {t(arquivoSemResposta ? "card.dns.arquivoSemResposta" : "card.dns.consultaFalhou")}
               </div>
             )}
             {c.record && (
