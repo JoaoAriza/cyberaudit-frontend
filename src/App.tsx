@@ -12,6 +12,8 @@ import { politicaDmarc } from "./dmarc";
 import { painelApiKey, podeCriarApiKey } from "./apiKeys";
 import { alvoInacessivel, avisoAlvoInacessivel } from "./alvoInacessivel";
 import { avisosDoCookie } from "./cookieAvisos";
+import { cartaoVazio, semVeredito } from "./verificacao";
+import type { CartaoVazio, ModuleStatus } from "./verificacao";
 import {
   MODULO_DA_ORIGEM, NIVEIS_IMPACTO, ehNivelImpacto, impactoPorDominio, ordenarPorImpacto, origensDosSinais,
 } from "./impacto";
@@ -84,6 +86,8 @@ interface ScanResult {
    * Vem pronto do Backend — ver ScanCheck.moduloUi(). Ausente em resultado antigo.
    */
   degradedModules?: string[];
+  /** Estado de cada verificação (OK, ERROR, TIMEOUT, SKIPPED). Ausente em resultado antigo. */
+  moduleStatus?: ModuleStatus | null;
   /** true p/ guest/FREE: issues vêm sem impacto/correção e o breakdown fica travado. */
   detailsLocked?: boolean;
   /**
@@ -5214,15 +5218,18 @@ function ModCard({
   );
 }
 
-function SecureEmptyCard({ msg }: { msg: string }) {
+/** Verde com ✓ quando a verificação rodou e nada achou; amarelo com ⚠ quando não há veredito. */
+function EmptyCard({ msg }: { msg: string | CartaoVazio }) {
+  const { texto, verificado } = typeof msg === "string" ? { texto: msg, verificado: true } : msg;
+  const cor = verificado ? "var(--secure)" : "var(--warning)";
   return (
     <div style={{
-      background: "var(--surface)", border: "1px solid var(--secure)",
-      borderLeft: "3px solid var(--secure)", borderRadius: "var(--radius)",
+      background: "var(--surface)", border: `1px solid ${cor}`,
+      borderLeft: `3px solid ${cor}`, borderRadius: "var(--radius)",
       padding: "16px 18px", marginTop: 8, display: "flex", alignItems: "center", gap: 10,
     }}>
-      <span style={{ color: "var(--secure)", fontSize: 18 }}>✓</span>
-      <span style={{ color: "var(--secure)", fontFamily: "var(--mono)", fontSize: 12 }}>{msg}</span>
+      <span style={{ color: cor, fontSize: 18 }}>{verificado ? "✓" : "⚠"}</span>
+      <span style={{ color: cor, fontFamily: "var(--mono)", fontSize: 12 }}>{texto}</span>
     </div>
   );
 }
@@ -5527,7 +5534,7 @@ function DnsCardsPanel({ r }: { r: any }) {
 function CookieCardsPanel({ cookies }: { cookies: any[] }) {
   const { t } = useI18n();
   const { openSet, toggle } = useCardSet();
-  if (!cookies?.length) return <SecureEmptyCard msg={t("card.cookie.semProblemas")} />;
+  if (!cookies?.length) return <EmptyCard msg={t("card.cookie.semProblemas")} />;
   return (
     <div style={GRID2}>
       {cookies.map((c, idx) => {
@@ -5633,10 +5640,10 @@ function TechCardsPanel({ tf }: { tf: any }) {
 
 // ── CVE Cards ──────────────────────────────────────────────────────────────────
 
-function CveCardsPanel({ cves }: { cves: any[] }) {
+function CveCardsPanel({ cves, emptyMsg }: { cves: any[]; emptyMsg: CartaoVazio }) {
   const { t } = useI18n();
   const { openSet, toggle } = useCardSet();
-  if (!cves?.length) return <SecureEmptyCard msg={t("card.cve.vazio")} />;
+  if (!cves?.length) return <EmptyCard msg={emptyMsg} />;
   return (
     <div style={GRID2}>
       {cves.map((cve, i) => {
@@ -5689,9 +5696,9 @@ interface FindingItem {
   details: { label: string; value: React.ReactNode }[];
 }
 
-function FindingCardsPanel({ items, emptyMsg, cols = 2 }: { items: FindingItem[]; emptyMsg: string; cols?: number }) {
+function FindingCardsPanel({ items, emptyMsg, cols = 2 }: { items: FindingItem[]; emptyMsg: string | CartaoVazio; cols?: number }) {
   const { openSet, toggle } = useCardSet();
-  if (!items.length) return <SecureEmptyCard msg={emptyMsg} />;
+  if (!items.length) return <EmptyCard msg={emptyMsg} />;
   return (
     <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: 8, marginTop: 8, alignItems: "start" }}>
       {items.map(item => {
@@ -5814,8 +5821,14 @@ function ActiveChecksPanel({ r, onShowPlans, canActiveScan, onVerifyOwnership }:
   /* ── CONTEÚDO ATIVO ── */
   const waf  = r.wafDetectionResult;
   const cors = r.corsResult;
+  // As seis verificações deste painel dividem um módulo só na barra lateral, então o
+  // aviso precisa vir do estado de cada uma.
+  const semResposta = (verificacao: string) => semVeredito(r.moduleStatus, verificacao);
+  const vazio = (verificacao: string, msg: string) =>
+    cartaoVazio(semResposta(verificacao), msg, t("vazio.naoVerificado"));
+  const wafSemResposta = semResposta("WAF");
 
-  const wafColor   = waf?.detected ? "var(--secure)" : "var(--text-muted)";
+  const wafColor   = waf?.detected ? "var(--secure)" : wafSemResposta ? "var(--warning)" : "var(--text-muted)";
   const probeColor = waf?.probeResponse === "BLOCKED" ? "var(--secure)" : waf?.probeResponse === "PASSED" ? "var(--warning)" : "var(--text-muted)";
   const confColor  = waf?.confidence === "HIGH" ? "var(--secure)" : waf?.confidence === "MEDIUM" ? "var(--warning)" : "var(--text-muted)";
 
@@ -5840,11 +5853,13 @@ function ActiveChecksPanel({ r, onShowPlans, canActiveScan, onVerifyOwnership }:
       desc: t("ativo.xssProbeDesc"),
       tip: t("ativo.xssProbeDica") },
     { key: "rxss",    title: t("ativo.reflectedXss"),  neutral: !r.xssProbePerformed,    ok: r.xssProbePerformed ? !r.reflectedXssSuspected : true,
-      value: r.xssProbePerformed ? (r.reflectedXssSuspected ? t("ativo.suspeito") : t("selo.limpo")) : t("ativo.semSuperficie"),
+      naoVerificado: semResposta("REFLECTED_XSS"),
+      value: semResposta("REFLECTED_XSS") ? t("selo.naoVerificado") : r.xssProbePerformed ? (r.reflectedXssSuspected ? t("ativo.suspeito") : t("selo.limpo")) : t("ativo.semSuperficie"),
       desc: t("ativo.reflectedXssDesc"),
       tip: t("ativo.reflectedXssDica") },
     { key: "dberr",   title: t("ativo.dbErrorLeak"),   neutral: !r.inputSurfaceDetected,  ok: r.inputSurfaceDetected && !r.dbErrorLeakageSuspected,
-      value: !r.inputSurfaceDetected ? t("ativo.naoExecutado") : r.dbErrorLeakageSuspected ? t("ativo.suspeito") : t("selo.limpo"),
+      naoVerificado: semResposta("DB_ERROR"),
+      value: semResposta("DB_ERROR") ? t("selo.naoVerificado") : !r.inputSurfaceDetected ? t("ativo.naoExecutado") : r.dbErrorLeakageSuspected ? t("ativo.suspeito") : t("selo.limpo"),
       desc: t("ativo.dbErrorDesc"),
       tip: t("ativo.dbErrorDica") },
   ];
@@ -5871,12 +5886,12 @@ function ActiveChecksPanel({ r, onShowPlans, canActiveScan, onVerifyOwnership }:
               <div>
                 <div style={{ fontFamily: "var(--mono)", fontSize: 12, color: "var(--text)", fontWeight: 700 }}>{t("ativo.wafDetectado")}</div>
                 <div style={{ fontFamily: "var(--mono)", fontSize: 10, color: wafColor, marginTop: 2 }}>
-                  {waf?.detected ? (waf.provider ?? t("comum.sim")) : t("ativo.naoConfirmado")}
+                  {waf?.detected ? (waf.provider ?? t("comum.sim")) : wafSemResposta ? t("selo.naoVerificado") : t("ativo.naoConfirmado")}
                 </div>
               </div>
               <div style={{ textAlign: "right" }}>
-                <div style={{ fontSize: 14, color: wafColor }}>{waf?.detected ? "✓" : "○"}</div>
-                <div style={{ fontSize: 9, color: wafColor, fontFamily: "var(--mono)", fontWeight: 700 }}>{waf?.detected ? t("selo.ativo") : t("selo.nenhum")}</div>
+                <div style={{ fontSize: 14, color: wafColor }}>{waf?.detected ? "✓" : wafSemResposta ? "?" : "○"}</div>
+                <div style={{ fontSize: 9, color: wafColor, fontFamily: "var(--mono)", fontWeight: 700 }}>{waf?.detected ? t("selo.ativo") : wafSemResposta ? "N/A" : t("selo.nenhum")}</div>
               </div>
             </div>
           }
@@ -5971,20 +5986,20 @@ function ActiveChecksPanel({ r, onShowPlans, canActiveScan, onVerifyOwnership }:
             Allow-Origin: <code style={{ color: "var(--accent)" }}>{cors.allowOriginValue}</code>
           </div>
         )}
-      </>) : (
+      </>) : semResposta("CORS") ? (
+        <EmptyCard msg={vazio("CORS", t("ativo.probeNaoExecutado"))} />
+      ) : (
         <div style={{ color: "var(--text-muted)", fontFamily: "var(--mono)", fontSize: 11, padding: "10px 0" }}>{t("ativo.probeNaoExecutado")}</div>
       )}
 
       {/* Sensitive Files */}
       <SecLabel label={`SENSITIVE FILES${r.sensitiveFiles?.length ? ` [${r.sensitiveFiles.length}]` : ""}`} />
-      {sensitiveItems.length > 0
-        ? <FindingCardsPanel items={sensitiveItems} emptyMsg={t("ativo.semArquivosSensiveis")} cols={2} />
-        : <SecureEmptyCard msg={t("ativo.semArquivosSensiveis")} />}
+      <FindingCardsPanel items={sensitiveItems} emptyMsg={vazio("SENSITIVE_FILES", t("ativo.semArquivosSensiveis"))} cols={2} />
 
       {/* Application Probes */}
       <SecLabel label={t("ativo.tituloProbes")} />
       <ColsGrid cols={2} items={probeCards.map(p => {
-        const color = p.neutral ? "var(--text-muted)" : p.ok ? "var(--secure)" : "var(--warning)";
+        const color = p.naoVerificado ? "var(--warning)" : p.neutral ? "var(--text-muted)" : p.ok ? "var(--secure)" : "var(--warning)";
         return (
           <ModCard key={p.key} id={`probe-${p.key}`} color={color} isOpen={openSet.has(`probe-${p.key}`)} onToggle={() => toggle(`probe-${p.key}`)}
             top={
@@ -5994,8 +6009,8 @@ function ActiveChecksPanel({ r, onShowPlans, canActiveScan, onVerifyOwnership }:
                   <div style={{ fontFamily: "var(--mono)", fontSize: 10, color, marginTop: 2 }}>{p.value}</div>
                 </div>
                 <div style={{ textAlign: "right" }}>
-                  <div style={{ fontSize: 14, color }}>{p.neutral ? "○" : p.ok ? "✓" : "⚠"}</div>
-                  <div style={{ fontSize: 9, color, fontFamily: "var(--mono)", fontWeight: 700 }}>{p.neutral ? "—" : p.ok ? "OK" : "WARN"}</div>
+                  <div style={{ fontSize: 14, color }}>{p.naoVerificado ? "?" : p.neutral ? "○" : p.ok ? "✓" : "⚠"}</div>
+                  <div style={{ fontSize: 9, color, fontFamily: "var(--mono)", fontWeight: 700 }}>{p.naoVerificado ? "N/A" : p.neutral ? "—" : p.ok ? "OK" : "WARN"}</div>
                 </div>
               </div>
             }
@@ -6024,7 +6039,7 @@ function ActiveChecksPanel({ r, onShowPlans, canActiveScan, onVerifyOwnership }:
             ))}
           </tbody>
         </table>
-      ) : <SecureEmptyCard msg={t("ativo.semPortas")} />}
+      ) : <EmptyCard msg={vazio("PORT_SCAN", t("ativo.semPortas"))} />}
     </div>
   );
 }
@@ -7627,11 +7642,16 @@ export default function App() {
    * dizendo "Nenhum SSRF detectado" — afirmação positiva sobre o que ninguém
    * checou, e a mais perigosa das duas porque é a que o cliente lê por extenso.
    *
-   * Aplicado por ora nos quatro módulos de sonda ativa, que num scan passivo caem
-   * nesse caso SEMPRE. Os demais só caem quando dá timeout; ver a tarefa aberta.
+   * Vale para todo módulo que pode sair sem veredito: os de sonda ativa, que num scan
+   * passivo caem nesse caso sempre, e os passivos quando o site não responde (BUG-25).
    */
   const vazioDe = (key: string, msg: string) =>
-    modDegradado(key) ? t("vazio.naoVerificado") : msg;
+    cartaoVazio(modDegradado(key), msg, t("vazio.naoVerificado"));
+  /** Cor do título de um módulo sem achados, a mesma do cartão vazio dele. */
+  const corVazia = (key: string) => modDegradado(key) ? "var(--warning)" : "var(--secure)";
+  /** Sonda de injeção numa URL sem parâmetro: não rodou, então também não é verde. */
+  const vazioDeInjecao = (key: string, msg: string) =>
+    r?.inputSurfaceDetected === true ? vazioDe(key, msg) : cartaoVazio(true, msg, t("ativo.injecaoNaoExecutada"));
   const badgeUrl = `${import.meta.env.VITE_API_URL ?? "http://localhost:8081"}/badge/${badgeHost}?score=${r?.score?.score ?? 0}&risk=${r?.score?.riskLevel ?? "UNKNOWN"}`;
 
   // ── Module card computed values ──────────────────────────────────────────
@@ -7647,18 +7667,18 @@ export default function App() {
     : (r?.cookieIssues ?? []).some(c => c.risk?.toUpperCase() === "HIGH") ? "var(--high)"
     : (r?.cookieIssues ?? []).some(c => c.risk?.toUpperCase() === "MEDIUM") ? "var(--warning)" : "var(--info)";
   const dangerMethods = r?.dangerousHttpMethods?.filter(m => m.enabled) ?? [];
-  const httpColor     = dangerMethods.length === 0 ? "var(--secure)" : "var(--warning)";
+  const httpColor     = dangerMethods.length === 0 ? corVazia("http") : "var(--warning)";
   const redirectVuln  = r?.openRedirectFindings?.filter(f => f.vulnerable) ?? [];
-  const redirectColor = redirectVuln.length > 0 ? "var(--critical)" : "var(--secure)";
+  const redirectColor = redirectVuln.length > 0 ? "var(--critical)" : corVazia("redirect");
   const dirExposed    = r?.directoryListingFindings?.filter(f => f.listingEnabled) ?? [];
-  const dirColor      = dirExposed.length > 0 ? "var(--warning)" : "var(--secure)";
+  const dirColor      = dirExposed.length > 0 ? "var(--warning)" : corVazia("dirlist");
   const cveCount      = r?.cveFindings?.length ?? 0;
   const maxCvss       = cveCount > 0 ? Math.max(...(r?.cveFindings ?? []).map(c => c.cvssScore)) : 0;
-  const cveColor      = cveCount === 0 ? "var(--secure)" : maxCvss >= 9 ? "var(--critical)" : maxCvss >= 7 ? "var(--high)" : maxCvss >= 4 ? "var(--warning)" : "var(--info)";
+  const cveColor      = cveCount === 0 ? corVazia("cve") : maxCvss >= 9 ? "var(--critical)" : maxCvss >= 7 ? "var(--high)" : maxCvss >= 4 ? "var(--warning)" : "var(--info)";
   const ct            = r?.certTransparency;
   const certColor     = !ct ? "var(--text-muted)" : ct.unexpectedIssuer ? "var(--critical)" : ct.wildcardDetected ? "var(--warning)" : "var(--info)";
   const takeoverVuln  = r?.subdomainTakeover?.filter(tk => tk.status === "VULNERABLE") ?? [];
-  const takeoverColor = takeoverVuln.length > 0 ? "var(--critical)" : (r?.subdomainTakeover?.length ?? 0) > 0 ? "var(--warning)" : "var(--secure)";
+  const takeoverColor = takeoverVuln.length > 0 ? "var(--critical)" : (r?.subdomainTakeover?.length ?? 0) > 0 ? "var(--warning)" : corVazia("takeover");
   const dns           = r?.dnsSecurityResult;
   // Consulta que não chegou não conta como registro faltando: contar mostraria
   // "0/3" em vermelho para um domínio que pode estar perfeitamente configurado.
@@ -7693,9 +7713,9 @@ export default function App() {
   const canViewAdmin = isAdmin();
   const techFirst     = tf?.webServer ?? tf?.framework ?? tf?.cms ?? tf?.language ?? "—";
   const apiDocsCount   = r?.apiDocsExposure?.length ?? 0;
-  const apiDocsColor   = apiDocsCount === 0 ? "var(--secure)" : (r?.apiDocsExposure ?? []).some(f => f.severity === "HIGH") ? "var(--high)" : "var(--warning)";
+  const apiDocsColor   = apiDocsCount === 0 ? corVazia("apidocs") : (r?.apiDocsExposure ?? []).some(f => f.severity === "HIGH") ? "var(--high)" : "var(--warning)";
   const gqlFindings    = r?.graphQlIntrospection ?? [];
-  const gqlColor       = gqlFindings.length === 0 ? "var(--secure)" : gqlFindings.some(f => f.severity === "HIGH") ? "var(--high)" : "var(--warning)";
+  const gqlColor       = gqlFindings.length === 0 ? corVazia("graphql") : gqlFindings.some(f => f.severity === "HIGH") ? "var(--high)" : "var(--warning)";
   const jwtFindings    = r?.jwtSecurity ?? [];
   const jwtColor       = jwtFindings.length === 0 ? "var(--secure)" : jwtFindings.some(f => f.severity === "CRITICAL") ? "var(--critical)" : jwtFindings.some(f => f.severity === "HIGH") ? "var(--high)" : "var(--warning)";
   // Sondas de injeção (XSS, path traversal, SSRF, db error) só rodam quando há
@@ -7704,15 +7724,15 @@ export default function App() {
   // mesmo falso verde do robots.txt. inputSurfaceDetected é o gate no backend.
   const injectionProbed = r?.inputSurfaceDetected === true;
   const ptFindings     = r?.pathTraversal ?? [];
-  const ptColor        = !injectionProbed ? "var(--text-muted)" : ptFindings.length === 0 ? "var(--secure)" : "var(--critical)";
+  const ptColor        = !injectionProbed ? "var(--text-muted)" : ptFindings.length === 0 ? corVazia("traversal") : "var(--critical)";
   const ssrfFindings   = r?.ssrfFindings ?? [];
-  const ssrfColor      = !injectionProbed ? "var(--text-muted)" : ssrfFindings.length === 0 ? "var(--secure)" : "var(--critical)";
+  const ssrfColor      = !injectionProbed ? "var(--text-muted)" : ssrfFindings.length === 0 ? corVazia("ssrf") : "var(--critical)";
   const hhFindings     = r?.hostHeaderFindings ?? [];
-  const hhColor        = hhFindings.length === 0 ? "var(--secure)" : "var(--high)";
+  const hhColor        = hhFindings.length === 0 ? corVazia("hostheader") : "var(--high)";
   const smFindings     = r?.sourceMapFindings ?? [];
-  const smColor        = smFindings.length === 0 ? "var(--secure)" : smFindings.some(f => f.severity === "HIGH") ? "var(--high)" : "var(--warning)";
+  const smColor        = smFindings.length === 0 ? corVazia("sourcemap") : smFindings.some(f => f.severity === "HIGH") ? "var(--high)" : "var(--warning)";
   const crlfFindings   = r?.crlfFindings ?? [];
-  const crlfColor      = crlfFindings.length === 0 ? "var(--secure)" : "var(--high)";
+  const crlfColor      = crlfFindings.length === 0 ? corVazia("crlf") : "var(--high)";
   const tlsColor       = !(r?.sslInfo?.valid) ? "var(--critical)" : r?.tlsDetails?.weakProtocol ? "var(--warning)" : "var(--secure)";
 
   // Painel de busca — reusado no início (standalone) e no topo da coluna de resultados.
@@ -8344,7 +8364,7 @@ export default function App() {
                           <button className={styles.moduleInfoTrigger} onClick={() => setOpenModuleInfo("http")} title={t("resultado.saibaMaisTitulo")}>{t("resultado.saibaMais")}</button>
                         </div>
                         <FindingCardsPanel
-                          emptyMsg={t("vazio.httpMethods")}
+                          emptyMsg={vazioDe("http", t("vazio.httpMethods"))}
                           items={(r.dangerousHttpMethods ?? []).map((m: any, i: number) => ({
                             id: `${m.method}-${i}`, title: m.method, subtitle: `HTTP ${m.statusCode}`,
                             severity: m.severity, summary: m.risk,
@@ -8382,7 +8402,7 @@ export default function App() {
                           <button className={styles.moduleInfoTrigger} onClick={() => setOpenModuleInfo("dirlist")} title={t("resultado.saibaMaisTitulo")}>{t("resultado.saibaMais")}</button>
                         </div>
                         <FindingCardsPanel
-                          emptyMsg={t("vazio.directoryListing")}
+                          emptyMsg={vazioDe("dirlist", t("vazio.directoryListing"))}
                           items={dirExposed.map((f: any, i: number) => ({
                             id: `dir-${i}`, title: f.path, severity: f.severity,
                             summary: t("achado.dirListExposta"),
@@ -8411,7 +8431,7 @@ export default function App() {
                         
                           <button className={styles.moduleInfoTrigger} onClick={() => setOpenModuleInfo("cve")} title={t("resultado.saibaMaisTitulo")}>{t("resultado.saibaMais")}</button>
                         </div>
-                        <CveCardsPanel cves={r.cveFindings ?? []} />
+                        <CveCardsPanel cves={r.cveFindings ?? []} emptyMsg={vazioDe("cve", t("card.cve.vazio"))} />
                       </>
                     )}
 
@@ -8423,7 +8443,7 @@ export default function App() {
                           <button className={styles.moduleInfoTrigger} onClick={() => setOpenModuleInfo("apidocs")} title={t("resultado.saibaMaisTitulo")}>{t("resultado.saibaMais")}</button>
                         </div>
                         <FindingCardsPanel
-                          emptyMsg={t("vazio.apiDocs")}
+                          emptyMsg={vazioDe("apidocs", t("vazio.apiDocs"))}
                           items={(r?.apiDocsExposure ?? []).map((f: any, i: number) => ({
                             id: `apidoc-${i}`, title: f.path, severity: f.severity,
                             extraTags: [{ label: f.type, color: "var(--info)" }],
@@ -8442,7 +8462,7 @@ export default function App() {
                           <button className={styles.moduleInfoTrigger} onClick={() => setOpenModuleInfo("graphql")} title={t("resultado.saibaMaisTitulo")}>{t("resultado.saibaMais")}</button>
                         </div>
                         <FindingCardsPanel
-                          emptyMsg={t("vazio.graphql")}
+                          emptyMsg={vazioDe("graphql", t("vazio.graphql"))}
                           items={gqlFindings.map((f: any, i: number) => ({
                             id: `gql-${i}`, title: f.endpoint, severity: f.severity,
                             extraTags: [
@@ -8492,7 +8512,7 @@ export default function App() {
                           <button className={styles.moduleInfoTrigger} onClick={() => setOpenModuleInfo("traversal")} title={t("resultado.saibaMaisTitulo")}>{t("resultado.saibaMais")}</button>
                         </div>
                         <FindingCardsPanel
-                          emptyMsg={!injectionProbed ? t("ativo.injecaoNaoExecutada") : vazioDe("traversal", t("vazio.pathTraversal"))}
+                          emptyMsg={vazioDeInjecao("traversal", t("vazio.pathTraversal"))}
                           items={ptFindings.map((pt: any, i: number) => ({
                             id: `pt-${i}`, title: `?${pt.parameter}=`, severity: "CRITICAL",
                             summary: t("achado.arquivoAlvo", pt.target),
@@ -8515,7 +8535,7 @@ export default function App() {
                           <button className={styles.moduleInfoTrigger} onClick={() => setOpenModuleInfo("ssrf")} title={t("resultado.saibaMaisTitulo")}>{t("resultado.saibaMais")}</button>
                         </div>
                         <FindingCardsPanel
-                          emptyMsg={!injectionProbed ? t("ativo.injecaoNaoExecutada") : vazioDe("ssrf", t("vazio.ssrf"))}
+                          emptyMsg={vazioDeInjecao("ssrf", t("vazio.ssrf"))}
                           items={ssrfFindings.map((f: any, i: number) => ({
                             id: `ssrf-${i}`, title: `param: ${f.parameter}`, severity: "CRITICAL",
                             summary: t("achado.indicador", f.indicator),
@@ -8553,13 +8573,13 @@ export default function App() {
                     )}
                   {openModule === "sourcemap" && (
                     <>
-                      <div className={styles.sidebarContentTitle} style={{ "--mc-color": smFindings.length ? "var(--high)" : "var(--secure)" } as React.CSSProperties}>
+                      <div className={styles.sidebarContentTitle} style={{ "--mc-color": smColor } as React.CSSProperties}>
                         <span className={styles.sidebarContentIcon}>◈</span>
                         <span className={styles.sidebarContentTitleText}>Source Map / Debug</span>
                         <button className={styles.moduleInfoTrigger} onClick={() => setOpenModuleInfo("sourcemap")} title={t("resultado.saibaMaisTitulo")}>{t("resultado.saibaMais")}</button>
                       </div>
                       <FindingCardsPanel
-                        emptyMsg={t("vazio.sourceMap")}
+                        emptyMsg={vazioDe("sourcemap", t("vazio.sourceMap"))}
                         items={smFindings.map((f: any, i: number) => ({
                           id: `sm-${i}`, title: `[${f.type}]`, severity: f.severity,
                           summary: f.url,
@@ -8574,13 +8594,13 @@ export default function App() {
                   )}
                   {openModule === "hostheader" && (
                     <>
-                      <div className={styles.sidebarContentTitle} style={{ "--mc-color": hhFindings.length ? "var(--high)" : "var(--secure)" } as React.CSSProperties}>
+                      <div className={styles.sidebarContentTitle} style={{ "--mc-color": hhColor } as React.CSSProperties}>
                         <span className={styles.sidebarContentIcon}>◈</span>
                         <span className={styles.sidebarContentTitleText}>Host Header Injection</span>
                         <button className={styles.moduleInfoTrigger} onClick={() => setOpenModuleInfo("hostheader")} title={t("resultado.saibaMaisTitulo")}>{t("resultado.saibaMais")}</button>
                       </div>
                       <FindingCardsPanel
-                        emptyMsg={t("vazio.hostHeader")}
+                        emptyMsg={vazioDe("hostheader", t("vazio.hostHeader"))}
                         items={hhFindings.map((f: any, i: number) => ({
                           id: `hh-${i}`, title: f.injectedHeader, severity: "HIGH",
                           summary: t("achado.refletidoEm", f.reflectionPoint),
@@ -8672,7 +8692,7 @@ export default function App() {
                           <button className={styles.moduleInfoTrigger} onClick={() => setOpenModuleInfo("takeover")} title={t("resultado.saibaMaisTitulo")}>{t("resultado.saibaMais")}</button>
                         </div>
                         <FindingCardsPanel
-                          emptyMsg={t("vazio.takeover")}
+                          emptyMsg={vazioDe("takeover", t("vazio.takeover"))}
                           cols={1}
                           items={(r.subdomainTakeover ?? []).map((tk: any, i: number) => ({
                             id: `takeover-${i}`, title: tk.subdomain, severity: tk.severity,
