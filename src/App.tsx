@@ -1538,9 +1538,10 @@ function LoginPage({ onBack }: { onBack: () => void }) {
 
   async function handle2faSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!pending2fa) return;
     setLoading(true); setError(null);
     try {
-      await verify2fa(twoFaCode.replace(/\s/g, ""), twoFaMethod);
+      await verify2fa(pending2fa, twoFaCode.replace(/\s/g, ""), twoFaMethod);
       onBack();
     }
     catch (err: any) { setError(err?.response?.data?.message ?? t("login.2fa.codigoInvalido")); }
@@ -1548,8 +1549,9 @@ function LoginPage({ onBack }: { onBack: () => void }) {
   }
 
   async function handleResend() {
+    if (!pending2fa) return;
     setResendInfo(null); setError(null);
-    try { await resendEmailOtp(); setResendInfo(t("login.2fa.reenviado")); }
+    try { await resendEmailOtp(pending2fa); setResendInfo(t("login.2fa.reenviado")); }
     catch (err: any) {
       // O backend agora distingue "não consegui enviar" de erro genérico. Mostrar
       // a mensagem dele importa: antes a tela dizia "reenviado" mesmo quando nada
@@ -1622,7 +1624,7 @@ function LoginPage({ onBack }: { onBack: () => void }) {
               </button>
             )}
           </form>
-          <button className={styles.backLink} onClick={() => { setPending2fa(null); setTwoFaCode(""); setError(null); }}>
+          <button className={styles.backLink} onClick={() => { setPending2fa(null); setTwoFaCode(""); setError(null); setResendInfo(null); }}>
             {t("comum.voltarLogin")}
           </button>
         </div>

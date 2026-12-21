@@ -18,10 +18,11 @@ export const api = axios.create({
   timeout: 0,
 });
 
-// Injeta token em todo request automaticamente
+// Injeta o token da sessão em todo request automaticamente. Quem já traz o seu fica com
+// ele: é o caso da etapa do 2FA, cujo token provisório não é sessão (ver entrada.ts).
 api.interceptors.request.use(config => {
-  const token = localStorage.getItem("cyberaudit.token")
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  const token = getToken();
+  if (token && !config.headers.has("Authorization")) config.headers.set("Authorization", `Bearer ${token}`);
   // Idioma escolhido na tela. Explícito de propósito: sem isto o Backend decide
   // pelo Accept-Language do navegador, e a interface em português entregaria
   // laudo em inglês para quem tem o navegador em inglês.
@@ -33,11 +34,14 @@ api.interceptors.request.use(config => {
   return config;
 });
 
-// 401 → limpa token e dispara evento para o contexto reagir
+// 401 → limpa token e dispara evento para o contexto reagir. Só quando o recusado foi o
+// token da sessão: a etapa do 2FA vencida não diz nada sobre a sessão guardada.
 api.interceptors.response.use(
   res => res,
   err => {
-    if (err?.response?.status === 401) {
+    const usado = err?.config?.headers?.Authorization;
+    const outroToken = usado && usado !== `Bearer ${getToken()}`;
+    if (err?.response?.status === 401 && !outroToken) {
       clearToken();
       window.dispatchEvent(new Event("auth:logout"));
     }

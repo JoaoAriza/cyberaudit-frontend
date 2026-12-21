@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { api, getToken, setToken, clearToken } from "../api/client";
+import { confirmarCodigo, entrar, reenviarCodigo } from "../api/entrada";
+import type { TwoFactorPending } from "../api/entrada";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -45,10 +47,7 @@ export interface UserDto {
   remainingScans: number | null; dailyLimit: number | null;
   account: AccountDto | null;
 }
-export interface TwoFactorPending {
-  requires2fa: true;
-  twoFactorMethods: string[];
-}
+export type { TwoFactorPending };
 
 export interface RegisterPayload {
   name: string;
@@ -68,8 +67,8 @@ interface AuthContextValue {
   loading: boolean;
   login: (email: string, password: string) => Promise<TwoFactorPending | null>;
   register: (payload: RegisterPayload) => Promise<void>;
-  verify2fa: (code: string, method: string) => Promise<void>;
-  resendEmailOtp: () => Promise<void>;
+  verify2fa: (pendente: TwoFactorPending, code: string, method: string) => Promise<void>;
+  resendEmailOtp: (pendente: TwoFactorPending) => Promise<void>;
   /** Refaz /auth/me e reaplica o usuário — ver a implementação para o porquê. */
   refreshUser: () => Promise<void>;
   logout: () => void;
@@ -127,20 +126,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user?.id, user?.timezone, user?.timezoneManual]);
 
   const login = async (email: string, password: string): Promise<TwoFactorPending | null> => {
-    const res = await api.post<{
-      token: string;
-      user: UserDto | null;
-      requires2fa: boolean;
-      twoFactorMethods: string[] | null;
-    }>("/auth/login", { email, password });
-
-    setToken(res.data.token); // pode ser pre-auth ou token completo
-
-    if (res.data.requires2fa) {
-      // Não seta user — login incompleto
-      return { requires2fa: true, twoFactorMethods: res.data.twoFactorMethods ?? [] };
-    }
-    setUser(res.data.user!);
+    const resultado = await entrar(email, password);
+    if ("requires2fa" in resultado) return resultado; // não seta user — login incompleto
+    setUser(resultado);
     return null;
   };
 
@@ -150,16 +138,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(res.data.user);
   };
 
-  const verify2fa = async (code: string, method: string): Promise<void> => {
-    const res = await api.post<{ token: string; user: UserDto }>(
-      "/auth/2fa/verify", { code, method }
-    );
-    setToken(res.data.token);
-    setUser(res.data.user);
-  };
-
-  const resendEmailOtp = async (): Promise<void> => {
-    await api.post("/auth/2fa/send-email-otp");
+  const verify2fa = async (pendente: TwoFactorPending, code: string, method: string): Promise<void> => {
+    setUser(await confirmarCodigo(pendente, code, method));
   };
 
   /**
@@ -189,7 +169,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      user, loading, login, register, verify2fa, resendEmailOtp, refreshUser, logout,
+      user, loading, login, register, verify2fa, resendEmailOtp: reenviarCodigo, refreshUser, logout,
       isOwner:         () => user?.role === "OWNER",
       isAdmin:         () => user?.role === "OWNER" || user?.role === "ADMIN",
       isAuthenticated: () => user !== null,
