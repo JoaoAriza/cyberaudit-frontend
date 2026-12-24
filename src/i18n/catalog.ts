@@ -572,6 +572,7 @@ export const pt: Catalogo = {
   "ativo.portScan": "Port Scan",
   "ativo.dbErrorLeak": "DB Error Leak",
   "ativo.aberto": "⚠ ABERTO",
+  "ativo.abertoSemCredenciais": "✓ Aberto, sem credenciais",
   "ativo.seguro": "✓ Seguro",
   "ativo.wildcardOrigin": "Wildcard Origin",
   "ativo.wildcardDesc":
@@ -584,6 +585,7 @@ export const pt: Catalogo = {
   "ativo.refleteDica": "Implemente whitelist de origens no servidor.",
   "ativo.credentials": "Credentials",
   "ativo.permitido": "⚠ Permitido",
+  "ativo.permitidoOrigemRestrita": "✓ Permitido, origem restrita",
   "ativo.credentialsDesc":
     "Allow-Credentials: true permite envio de cookies em requisições cross-origin.",
   "ativo.credentialsDica": "Use apenas com origens explícitas, nunca com wildcard.",
@@ -1799,6 +1801,7 @@ export const en: Catalogo = {
   "ativo.portScan": "Port Scan",
   "ativo.dbErrorLeak": "DB Error Leak",
   "ativo.aberto": "⚠ OPEN",
+  "ativo.abertoSemCredenciais": "✓ Open, no credentials",
   "ativo.seguro": "✓ Safe",
   "ativo.wildcardOrigin": "Wildcard Origin",
   "ativo.wildcardDesc":
@@ -1811,6 +1814,7 @@ export const en: Catalogo = {
   "ativo.refleteDica": "Implement an origin allowlist on the server.",
   "ativo.credentials": "Credentials",
   "ativo.permitido": "⚠ Allowed",
+  "ativo.permitidoOrigemRestrita": "✓ Allowed, restricted origin",
   "ativo.credentialsDesc":
     "Allow-Credentials: true permits cookies to be sent on cross-origin requests.",
   "ativo.credentialsDica": "Use it only with explicit origins, never with a wildcard.",

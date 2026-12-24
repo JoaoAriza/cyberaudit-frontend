@@ -12,6 +12,7 @@ import { politicaDmarc } from "./dmarc";
 import { painelApiKey, podeCriarApiKey } from "./apiKeys";
 import { alvoInacessivel, avisoAlvoInacessivel } from "./alvoInacessivel";
 import { avisosDoCookie } from "./cookieAvisos";
+import { avisosDoCors } from "./corsAvisos";
 import { cartaoVazio, semVeredito } from "./verificacao";
 import type { CartaoVazio, ModuleStatus } from "./verificacao";
 import {
@@ -5834,12 +5835,15 @@ function ActiveChecksPanel({ r, onShowPlans, canActiveScan, onVerifyOwnership }:
   const probeColor = waf?.probeResponse === "BLOCKED" ? "var(--secure)" : waf?.probeResponse === "PASSED" ? "var(--warning)" : "var(--text-muted)";
   const confColor  = waf?.confidence === "HIGH" ? "var(--secure)" : waf?.confidence === "MEDIUM" ? "var(--warning)" : "var(--text-muted)";
 
+  const corsAvisos = cors?.tested ? avisosDoCors(cors) : [];
   const corsCards = cors?.tested ? [
-    { key: "wildcard", title: t("ativo.wildcardOrigin"),  ok: !cors.wildcardOrigin,    value: cors.wildcardOrigin    ? t("ativo.aberto")   : t("ativo.seguro"),
+    { key: "wildcard", title: t("ativo.wildcardOrigin"),  ok: !corsAvisos.includes("wildcard"),
+      value: corsAvisos.includes("wildcard") ? t("ativo.aberto") : cors.wildcardOrigin ? t("ativo.abertoSemCredenciais") : t("ativo.seguro"),
       desc: t("ativo.wildcardDesc"), tip: t("ativo.wildcardDica") },
     { key: "reflects", title: t("ativo.reflectsOrigin"),  ok: !cors.reflectsOrigin,    value: cors.reflectsOrigin    ? t("ativo.reflete")  : t("ativo.seguro"),
       desc: t("ativo.refleteDesc"), tip: t("ativo.refleteDica") },
-    { key: "creds",    title: t("ativo.credentials"),      ok: !cors.credentialsAllowed, value: cors.credentialsAllowed ? t("ativo.permitido"): t("ativo.seguro"),
+    { key: "creds",    title: t("ativo.credentials"),      ok: !corsAvisos.includes("creds"),
+      value: corsAvisos.includes("creds") ? t("ativo.permitido") : cors.credentialsAllowed ? t("ativo.permitidoOrigemRestrita") : t("ativo.seguro"),
       desc: t("ativo.credentialsDesc"), tip: t("ativo.credentialsDica") },
     { key: "null",     title: t("ativo.nullOrigin"),       ok: !cors.nullOriginAccepted, value: cors.nullOriginAccepted ? t("ativo.aceito")  : t("ativo.seguro"),
       desc: t("ativo.nullOriginDesc"), tip: t("ativo.nullOriginDica") },
